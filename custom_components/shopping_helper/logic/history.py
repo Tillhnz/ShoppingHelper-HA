@@ -36,6 +36,10 @@ class HistoryTracker:
         self.purchases: dict[str, dict] = {k: dict(v) for k, v in data.get("purchases", {}).items()}
         self.snoozed: dict[str, str] = dict(data.get("snoozed", {}))  # key -> iso date until
         self.counted: dict[str, str] = dict(data.get("counted", {}))  # ident -> purchase date
+        # ident -> [day it was counted as added (or None), product key, counted in frequency]
+        self.added: dict[str, list] = {k: list(v) for k, v in data.get("added", {}).items()}
+        # idents marked "already at home" whose additions were taken out of the statistics
+        self.excluded: set[str] = set(data.get("excluded", []))
         self.initialized: bool = bool(data.get("initialized", False))
 
     def as_dict(self) -> dict:
@@ -46,6 +50,8 @@ class HistoryTracker:
             "purchases": self.purchases,
             "snoozed": self.snoozed,
             "counted": self.counted,
+            "added": self.added,
+            "excluded": sorted(self.excluded),
             "initialized": self.initialized,
         }
 
@@ -64,26 +70,31 @@ class HistoryTracker:
         """
         overrides = overrides or {}
         not_bought = not_bought or set()
-        changed = False
+        changed = self._apply_at_home(sources, not_bought)
         current: dict[str, str] = {}
         day = self.daily.setdefault(today, {"added": 0, "done": 0})
         for src in sources:
             ident = f"{src.entity_id}|{src.uid}"
             current[ident] = src.status
             previous = self.seen.get(ident)
-            if ident in not_bought and ident in self.counted:
-                # counted as bought, but it is "already at home" – take the purchase back
-                # (marked at home after checking it off, or the marking arrived late)
-                self.retract(src, ident)
-                changed = True
             if previous is None:
-                if self.initialized:
-                    day["added"] += 1
-                    if src.done and ident not in not_bought:  # added and checked between two polls
-                        day["done"] += 1
-                        self._purchase(src, today, overrides, ident)
-                if not src.done:
-                    self._count(src)
+                if ident in not_bought:
+                    # already "at home" when it showed up – never part of any statistic
+                    self.excluded.add(ident)
+                else:
+                    if self.initialized:
+                        day["added"] += 1
+                        if src.done:  # added and checked between two polls
+                            day["done"] += 1
+                            self._purchase(src, today, overrides, ident)
+                    counted = not src.done
+                    if counted:
+                        self._count(src)
+                    self.added[ident] = [
+                        today if self.initialized else None,
+                        self._key_name(src)[0],
+                        counted,
+                    ]
                 changed = True
             elif previous != src.status:
                 if self.initialized:
@@ -98,6 +109,8 @@ class HistoryTracker:
             changed = True
         self.seen = current
         self.counted = {i: d for i, d in self.counted.items() if i in current}
+        self.added = {i: v for i, v in self.added.items() if i in current}
+        self.excluded &= set(current)
         if not self.initialized:
             self.initialized = True
             changed = True
@@ -108,6 +121,65 @@ class HistoryTracker:
     def _key_name(src: SourceItem) -> tuple[str, str]:
         parsed = parse_entry(src.summary, src.description)
         return normalize_key(parsed.name), parsed.name
+
+    def _apply_at_home(self, sources: list[SourceItem], not_bought: set[str]) -> bool:
+        """Take items marked "already at home" out of every statistic – and put them back
+        when the marking is undone."""
+        changed = False
+        for src in sources:
+            ident = f"{src.entity_id}|{src.uid}"
+            if ident in not_bought:
+                if ident in self.counted:
+                    self.retract(src, ident)  # counted as bought before it was marked
+                    changed = True
+                if ident not in self.excluded and ident in self.seen:
+                    self._uncount_added(src, ident)
+                    self.excluded.add(ident)
+                    changed = True
+            elif ident in self.excluded:
+                # "doch einkaufen": it is a real list entry again
+                self.excluded.discard(ident)
+                self._count(src)
+                self.added[ident] = [None, self._key_name(src)[0], True]
+                changed = True
+        return changed
+
+    def _uncount_added(self, src: SourceItem, ident: str) -> None:
+        info = self.added.pop(ident, None)
+        if info is None:
+            # on the list since before this was tracked: it was counted when it showed up
+            key, counted_day, in_frequency = self._key_name(src)[0], None, True
+        else:
+            counted_day, key, in_frequency = info
+        if counted_day and counted_day in self.daily:
+            self.daily[counted_day]["added"] = max(0, self.daily[counted_day]["added"] - 1)
+        if in_frequency and key in self.frequency:
+            self.frequency[key]["count"] -= 1
+            if self.frequency[key]["count"] <= 0:
+                del self.frequency[key]
+
+    def forget(self, key: str) -> bool:
+        """Remove a product from all statistics (for history that can't be told apart)."""
+        found = False
+        purchase = self.purchases.pop(key, None)
+        if purchase:
+            found = True
+            for day in purchase.get("dates", []):
+                if day in self.daily:
+                    self.daily[day]["done"] = max(0, self.daily[day]["done"] - 1)
+        if self.frequency.pop(key, None):
+            found = True
+        self.snoozed.pop(key, None)
+        # entries of this product still on the list are not counted again
+        self.counted = {i: d for i, d in self.counted.items() if self._ident_key(i) != key}
+        for ident, info in list(self.added.items()):
+            if info[1] == key:
+                self.added[ident] = [None, key, False]
+        return found
+
+    def _ident_key(self, ident: str) -> str | None:
+        info = self.added.get(ident)
+        return info[1] if info else None
 
     def _count(self, src: SourceItem) -> None:
         key, name = self._key_name(src)
@@ -147,11 +219,11 @@ class HistoryTracker:
         day = self.counted.pop(ident, None)
         if day is None:
             return False
-        if day in self.daily:
-            self.daily[day]["done"] = max(0, self.daily[day]["done"] - 1)
         key, _ = self._key_name(src)
         entry = self.purchases.get(key)
-        if entry and day in entry["dates"]:
+        if entry and day in entry["dates"]:  # otherwise already removed with forget()
+            if day in self.daily:
+                self.daily[day]["done"] = max(0, self.daily[day]["done"] - 1)
             dates = entry["dates"]
             del dates[len(dates) - 1 - dates[::-1].index(day)]
             entry["count"] = max(0, entry["count"] - 1)

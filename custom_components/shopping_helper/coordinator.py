@@ -429,6 +429,12 @@ class ShoppingHelperCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._schedule_save()
         self.async_set_updated_data(self._build())
 
+    async def async_forget(self, key: str) -> None:
+        """Remove a product from all statistics and suggestions."""
+        self.history.forget(key)
+        self._schedule_save()
+        self.async_set_updated_data(self._build())
+
     async def async_set_category(self, key: str, category: str | None) -> None:
         if category and category not in CATEGORY_BY_ID:
             raise HomeAssistantError(f"Unbekannte Kategorie '{category}'")

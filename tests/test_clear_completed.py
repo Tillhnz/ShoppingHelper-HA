@@ -204,6 +204,19 @@ def test_recipes_unavailable():
     asyncio.run(recipes_unavailable_flow())
 
 
+async def forget_flow():
+    hass, c = setup([it("a", "Senf", "needs_action")], [], [])
+    await c.async_refresh()
+    await c.async_set_checked("senf", True)
+    assert c.data["statistics"]["kpis"]["total_purchases"] == 1
+    await c.async_forget("senf")
+    assert c.data["statistics"]["kpis"]["total_purchases"] == 0
+
+
+def test_forget():
+    asyncio.run(forget_flow())
+
+
 def test_have():
     asyncio.run(have_flow())
 

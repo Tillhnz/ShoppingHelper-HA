@@ -261,6 +261,17 @@ class ShoppingHelperPanel extends HTMLElement {
       this._ws({ type: "set_category", key, category: sel.value || null }, "Kategorie gespeichert");
     });
     root.getElementById("recipes-tab").addEventListener("click", (ev) => this._onRecipeClick(ev));
+    root.getElementById("insights-tab").addEventListener("click", (ev) => {
+      const ask = ev.target.closest("[data-forget]");
+      const yes = ev.target.closest("[data-forget-yes]");
+      if (ask) this._forgetAsk = ask.dataset.forget;
+      else if (ev.target.closest("[data-forget-no]")) this._forgetAsk = null;
+      else if (yes) {
+        this._forgetAsk = null;
+        this._ws({ type: "forget", key: yes.dataset.forgetYes }, `„${yes.dataset.name}“ aus der Statistik entfernt`);
+      } else return;
+      this._render();
+    });
     root.getElementById("stats-tab").addEventListener("click", (ev) => {
       this._onClearClick(ev);
     });
@@ -422,10 +433,17 @@ class ShoppingHelperPanel extends HTMLElement {
     el.innerHTML = `<div class="suggest" aria-label="Vorschläge">
       <ha-icon class="suggest-icon" icon="mdi:lightbulb-on-outline" title="Vorschläge aus deinen Einkäufen"></ha-icon>
       <div class="suggest-row">${items
-        .map(
-          (s) => `<span class="suggestion ${s.reason === "fällig" ? "due" : ""}" style="--cat:${esc(colors[s.category] || "#9e9e9e")}" title="${esc(s.name)}: ${esc(detail(s))}">
+        .map((s) =>
+          this._suggMenu === s.key
+            ? `<span class="suggestion menu" style="--cat:${esc(colors[s.category] || "#9e9e9e")}">
+                <span class="sugg-q">${esc(s.name)}:</span>
+                <button class="sugg-opt" data-sugg-snooze="${esc(s.key)}">1 Woche ausblenden</button>
+                <button class="sugg-opt" data-sugg-forget="${esc(s.key)}" data-name="${esc(s.name)}">Aus Statistik entfernen</button>
+                <button class="sugg-x" data-sugg-close title="Abbrechen" aria-label="Abbrechen"><ha-icon icon="mdi:close"></ha-icon></button>
+              </span>`
+            : `<span class="suggestion ${s.reason === "fällig" ? "due" : ""}" style="--cat:${esc(colors[s.category] || "#9e9e9e")}" title="${esc(s.name)}: ${esc(detail(s))}">
             <button class="sugg-add" data-sugg-add="${esc(s.key)}" data-name="${esc(s.name)}"><ha-icon icon="mdi:plus"></ha-icon>${esc(s.name)}</button>
-            <button class="sugg-x" data-sugg-snooze="${esc(s.key)}" title="Eine Woche nicht vorschlagen" aria-label="${esc(s.name)} eine Woche nicht vorschlagen"><ha-icon icon="mdi:close"></ha-icon></button>
+            <button class="sugg-x" data-sugg-menu="${esc(s.key)}" title="Nicht vorschlagen …" aria-label="${esc(s.name)} nicht vorschlagen"><ha-icon icon="mdi:close"></ha-icon></button>
           </span>`
         )
         .join("")}</div>
@@ -442,11 +460,31 @@ class ShoppingHelperPanel extends HTMLElement {
       this._ws({ type: "add", name, entity_id }, `„${name}“ hinzugefügt`);
       return;
     }
+    const menu = ev.target.closest("[data-sugg-menu]");
+    if (menu) {
+      this._suggMenu = menu.dataset.suggMenu;
+      this._renderSuggestions();
+      return;
+    }
+    if (ev.target.closest("[data-sugg-close]")) {
+      this._suggMenu = null;
+      this._renderSuggestions();
+      return;
+    }
     const snooze = ev.target.closest("[data-sugg-snooze]");
     if (snooze) {
+      this._suggMenu = null;
       this._pending.add("sugg:" + snooze.dataset.suggSnooze);
       this._renderSuggestions();
       this._ws({ type: "snooze", key: snooze.dataset.suggSnooze, days: 7 }, "Eine Woche lang nicht vorgeschlagen");
+      return;
+    }
+    const forget = ev.target.closest("[data-sugg-forget]");
+    if (forget) {
+      this._suggMenu = null;
+      this._pending.add("sugg:" + forget.dataset.suggForget);
+      this._renderSuggestions();
+      this._ws({ type: "forget", key: forget.dataset.suggForget }, `„${forget.dataset.name}“ aus der Statistik entfernt`);
     }
   }
 
@@ -992,17 +1030,28 @@ class ShoppingHelperPanel extends HTMLElement {
       return days <= 0 ? "heute" : days === 1 ? "gestern" : `vor ${days} Tagen`;
     };
     return `<div class="ptable">${top
-      .map(
-        (t) => `<div class="prow" style="--cat:${esc(catMeta[t.category]?.color || "#9e9e9e")}">
+      .map((t) =>
+        this._forgetAsk === t.key
+          ? `<div class="prow confirm" style="--cat:${esc(catMeta[t.category]?.color || "#9e9e9e")}">
+              <span class="swatch"></span>
+              <span class="pconfirm">„${esc(t.name)}“ aus allen Statistiken und Vorschlägen entfernen?</span>
+              <span class="pactions">
+                <button class="text-btn danger" data-forget-yes="${esc(t.key)}" data-name="${esc(t.name)}">Entfernen</button>
+                <button class="text-btn" data-forget-no>Abbrechen</button>
+              </span>
+            </div>`
+          : `<div class="prow" style="--cat:${esc(catMeta[t.category]?.color || "#9e9e9e")}">
           <span class="swatch"></span>
           <span class="pname">${esc(t.name)}</span>
           <span class="ptrack"><span style="width:${(t.count / max) * 100}%"></span></span>
           <span class="pcount">${t.count}×</span>
           <span class="pmeta">${t.interval ? `alle ~${t.interval} Tage` : "&nbsp;"}</span>
           <span class="pmeta">${ago(t.last)}</span>
+          <button class="pforget" data-forget="${esc(t.key)}" title="Aus der Statistik entfernen" aria-label="${esc(t.name)} aus der Statistik entfernen"><ha-icon icon="mdi:close"></ha-icon></button>
         </div>`
       )
-      .join("")}</div>`;
+      .join("")}</div>
+      <p class="muted small sub-after">Mit × entfernst du ein Produkt aus der Statistik, z. B. wenn es nur als vorhanden abgehakt wurde.</p>`;
   }
 
   _kpi(icon, value, label) {
@@ -1489,8 +1538,25 @@ const STYLES = `
   .ptrack span { display: block; height: 100%; background: var(--cat); opacity: .85; border-radius: 4px; }
   .pcount { font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
   .pmeta { font-size: 12px; color: var(--sh-muted); white-space: nowrap; }
+  .prow { grid-template-columns: 10px minmax(90px, 1.2fr) 2fr 44px 96px 92px 28px; }
+  .prow.confirm { grid-template-columns: 10px 1fr auto; }
+  .pconfirm { font-size: 13px; min-width: 0; }
+  .pactions { display: flex; gap: 2px; flex-wrap: wrap; justify-content: flex-end; }
+  .pforget {
+    width: 28px; height: 28px; border-radius: 50%; border: none; background: none; cursor: pointer;
+    color: var(--sh-muted); display: flex; align-items: center; justify-content: center; --mdc-icon-size: 15px;
+  }
+  .pforget:hover { background: rgba(127,127,127,.12); color: var(--error-color, #db4437); }
+  .sub-after { margin: 10px 0 0; }
+  .suggestion.menu { border-style: solid; border-color: var(--sh-divider); background: var(--sh-card); padding-left: 10px; gap: 2px; }
+  .sugg-q { font-size: 13px; font-weight: 500; white-space: nowrap; }
+  .sugg-opt { background: none; border: none; cursor: pointer; color: var(--primary-color); font-size: 13px; padding: 5px 6px; white-space: nowrap; }
+  .sugg-opt:hover { text-decoration: underline; }
   @media (max-width: 700px) {
-    .prow { grid-template-columns: 10px 1fr 40px; row-gap: 2px; }
+    .prow { grid-template-columns: 10px 1fr 40px 28px; row-gap: 2px; }
+    .prow.confirm { grid-template-columns: 10px 1fr; }
+    .prow.confirm .pactions { grid-column: 2; justify-content: flex-start; }
+    .prow .pforget { grid-column: 4; grid-row: 1; }
     .prow .ptrack { grid-column: 2 / 4; grid-row: 2; }
     .prow .pmeta { grid-column: 2 / 4; }
     .prow .pmeta + .pmeta { display: none; }

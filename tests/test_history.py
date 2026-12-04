@@ -105,3 +105,65 @@ def test_record_counts_at_home_item_as_bought_once():
     t.record(item, "2026-10-31")
     t.record(item, "2026-10-31")
     assert t.purchases["butter"]["count"] == 1 and t.daily["2026-10-31"]["done"] == 1
+
+
+def test_at_home_items_count_nowhere():
+    """Marked "at home": not bought, not added, not "often on the list", not suggested."""
+    t = _tracker()
+    for i, day in enumerate(["2026-11-01", "2026-11-08", "2026-11-15", "2026-11-22"]):
+        ident = f"todo.list|s{i}"
+        t.update([src(f"s{i}", "Salz")], day)  # shows up on the list ...
+        t.update([src(f"s{i}", "Salz", "completed")], day, not_bought={ident})  # ... marked at home
+        t.update([], day)
+    assert "salz" not in t.purchases and "salz" not in t.frequency
+    assert all(v["added"] == 0 and v["done"] == 0 for v in t.daily.values())
+    assert t.suggestions("2026-11-30", set()) == []
+    assert "Salz" not in t.names()
+    assert t.export("2026-11-30")["top"] == []
+
+
+def test_checked_first_then_at_home_is_removed_everywhere():
+    t = _tracker()
+    t.update([src("a", "Pfeffer")], "2026-11-01")
+    t.update([src("a", "Pfeffer", "completed")], "2026-11-01")  # tapped as bought by mistake
+    t.update([src("a", "Pfeffer", "completed")], "2026-11-02", not_bought={"todo.list|a"})
+    assert "pfeffer" not in t.purchases and "pfeffer" not in t.frequency
+    assert t.daily["2026-11-01"] == {"added": 0, "done": 0}
+
+
+def test_undo_at_home_counts_again():
+    t = _tracker()
+    t.update([src("a", "Öl")], "2026-11-01")
+    t.update([src("a", "Öl", "completed")], "2026-11-01", not_bought={"todo.list|a"})
+    assert "öl" not in t.frequency
+    t.update([src("a", "Öl")], "2026-11-01")  # "doch einkaufen"
+    assert t.frequency["öl"]["count"] == 1
+    t.update([src("a", "Öl", "completed")], "2026-11-02")  # really bought
+    assert t.purchases["öl"]["count"] == 1
+
+
+def test_items_already_at_home_before_tracking_are_cleaned_up():
+    """Storage from an older version: on the list, counted, no tracking info yet."""
+    t = HistoryTracker({
+        "seen": {"todo.list|a": "completed"},
+        "daily": {"2026-11-01": {"added": 1, "done": 0}},
+        "frequency": {"zucker": {"name": "Zucker", "count": 4}},
+        "initialized": True,
+    })
+    t.update([src("a", "Zucker", "completed")], "2026-11-03", not_bought={"todo.list|a"})
+    assert t.frequency["zucker"]["count"] == 3
+
+
+def test_forget_removes_a_product_from_old_history():
+    t = _tracker()
+    for i, day in enumerate(["2026-10-01", "2026-10-08", "2026-10-15"]):
+        _buy(t, f"m{i}", "Senf", day)
+    _buy(t, "x", "Milch", "2026-10-15")
+    assert t.forget("senf")
+    assert "senf" not in t.purchases and "senf" not in t.frequency
+    assert t.daily["2026-10-15"]["done"] == 1  # Milch stays
+    stats = t.statistics("2026-10-20")
+    assert [x["name"] for x in stats["top"]] == ["Milch"] and stats["kpis"]["total_purchases"] == 1
+    assert not t.forget("senf")
+    # survives a restart
+    assert "senf" not in HistoryTracker(t.as_dict()).purchases

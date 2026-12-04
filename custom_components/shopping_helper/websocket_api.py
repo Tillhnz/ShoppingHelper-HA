@@ -127,6 +127,13 @@ async def ws_snooze(hass: HomeAssistant, connection, msg) -> None:
         await _run(connection, msg, coordinator.async_snooze(msg["key"], msg.get("days", 7)))
 
 
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/forget", vol.Required("key"): str})
+@websocket_api.async_response
+async def ws_forget(hass: HomeAssistant, connection, msg) -> None:
+    if coordinator := _get(hass, connection, msg):
+        await _run(connection, msg, coordinator.async_forget(msg["key"]))
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/clear_completed"})
 @websocket_api.async_response
 async def ws_clear_completed(hass: HomeAssistant, connection, msg) -> None:
@@ -154,6 +161,7 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
         ws_remove,
         ws_set_category,
         ws_snooze,
+        ws_forget,
         ws_clear_completed,
         ws_refresh,
     ):

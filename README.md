@@ -25,8 +25,11 @@ Eigene:   2 l Milch     ┘──►  Milch · 2,3 l                            
   (bei Cookidoo wird er als „vorhanden“ markiert). Abgehakte Artikel wandern in „Im Wagen“.
 - **Bereits vorhanden** – das Haus-Symbol an jedem Eintrag markiert Dinge, die noch zu Hause
   sind: Sie verschwinden von der Liste (Bereich „Bereits vorhanden“), werden in Cookidoo als
-  vorhanden markiert, zählen aber nicht als Einkauf in der Statistik. Versehentlich als gekauft
-  abgehakt? Das Haus gibt es auch unter „Im Wagen“ – der Kauf wird dann aus der Statistik genommen.
+  vorhanden markiert und tauchen in keiner Statistik auf: nicht als Einkauf, nicht als
+  „hinzugefügt“, nicht unter „oft auf der Liste“ und nicht in den Vorschlägen. Versehentlich als
+  gekauft abgehakt? Das Haus gibt es auch unter „Im Wagen“ – der Artikel wird dann überall
+  herausgenommen. Ältere Einträge lassen sich über das × in der Statistik („Am häufigsten gekauft“)
+  oder am Vorschlag („Aus Statistik entfernen“) entfernen.
   Hinweis: Was du direkt in der Cookidoo-App abhakst, kann Shopping Helper nicht von einem Kauf
   unterscheiden.
 - **Zwei Ansichten** – oben rechts in der Liste zwischen **Liste** und **Kacheln** umschalten
