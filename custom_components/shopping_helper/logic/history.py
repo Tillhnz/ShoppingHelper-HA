@@ -62,12 +62,15 @@ class HistoryTracker:
         today: str,
         overrides: dict[str, str] | None = None,
         not_bought: set[str] | None = None,
+        unavailable: set[str] | None = None,
     ) -> bool:
         """Compare with the last snapshot. Returns True when something changed.
 
         ``not_bought`` holds "entity|uid" idents checked as "already at home" – they
-        are not counted as purchases.
+        are not counted as purchases. Items of the lists in ``unavailable`` (entity ids)
+        can't be seen right now and are kept as they were.
         """
+        unavailable = unavailable or set()
         overrides = overrides or {}
         not_bought = not_bought or set()
         changed = self._apply_at_home(sources, not_bought)
@@ -78,22 +81,20 @@ class HistoryTracker:
             current[ident] = src.status
             previous = self.seen.get(ident)
             if previous is None:
-                if ident in not_bought:
-                    # already "at home" when it showed up – never part of any statistic
-                    self.excluded.add(ident)
+                if ident in not_bought or src.done:
+                    # Already "at home", or already checked when it showed up: nobody was
+                    # seen buying it (it typically comes back after the list was unreachable),
+                    # so it is not part of any statistic.
+                    if ident in not_bought:
+                        self.excluded.add(ident)
                 else:
                     if self.initialized:
                         day["added"] += 1
-                        if src.done:  # added and checked between two polls
-                            day["done"] += 1
-                            self._purchase(src, today, overrides, ident)
-                    counted = not src.done
-                    if counted:
-                        self._count(src)
+                    self._count(src)
                     self.added[ident] = [
                         today if self.initialized else None,
                         self._key_name(src)[0],
-                        counted,
+                        True,
                     ]
                 changed = True
             elif previous != src.status:
@@ -105,6 +106,9 @@ class HistoryTracker:
                     elif self.counted.get(ident) == today:
                         self.retract(src, ident)  # unchecked again the same day
                 changed = True
+        for ident, status in self.seen.items():
+            if ident not in current and ident.split("|", 1)[0] in unavailable:
+                current[ident] = status  # list not reachable: keep, don't treat as removed
         if set(current) != set(self.seen):
             changed = True
         self.seen = current
@@ -176,6 +180,13 @@ class HistoryTracker:
             if info[1] == key:
                 self.added[ident] = [None, key, False]
         return found
+
+    def reset(self) -> None:
+        """Start the statistics from scratch; what is on the lists right now stays known,
+        so it isn't counted again."""
+        self.daily, self.frequency, self.purchases = {}, {}, {}
+        self.snoozed, self.counted = {}, {}
+        self.added = {i: [None, info[1], False] for i, info in self.added.items()}
 
     def _ident_key(self, ident: str) -> str | None:
         info = self.added.get(ident)

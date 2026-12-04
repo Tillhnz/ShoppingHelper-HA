@@ -264,7 +264,12 @@ class ShoppingHelperPanel extends HTMLElement {
     root.getElementById("insights-tab").addEventListener("click", (ev) => {
       const ask = ev.target.closest("[data-forget]");
       const yes = ev.target.closest("[data-forget-yes]");
-      if (ask) this._forgetAsk = ask.dataset.forget;
+      if (ev.target.closest("[data-reset-ask]")) this._resetAsk = true;
+      else if (ev.target.closest("[data-reset-no]")) this._resetAsk = false;
+      else if (ev.target.closest("[data-reset-yes]")) {
+        this._resetAsk = false;
+        this._ws({ type: "reset_statistics" }, "Statistik zurückgesetzt");
+      } else if (ask) this._forgetAsk = ask.dataset.forget;
       else if (ev.target.closest("[data-forget-no]")) this._forgetAsk = null;
       else if (yes) {
         this._forgetAsk = null;
@@ -957,7 +962,14 @@ class ShoppingHelperPanel extends HTMLElement {
           <h3>Letzte 14 Tage</h3>
           ${this._dailyChart(history.daily || [])}
         </div>
-      </div>`;
+      </div>
+      <div class="footer-actions">${
+        this._resetAsk
+          ? `<span>Alle Statistiken und Vorschläge löschen und neu anfangen?</span>
+             <button class="text-btn danger" data-reset-yes><ha-icon icon="mdi:delete-sweep-outline"></ha-icon>Zurücksetzen</button>
+             <button class="text-btn" data-reset-no>Abbrechen</button>`
+          : `<button class="text-btn" data-reset-ask><ha-icon icon="mdi:restart"></ha-icon>Statistik zurücksetzen</button>`
+      }</div>`;
   }
 
   _barChart(values, labels, { highlightLast = false, title = (v) => v } = {}) {
@@ -1548,6 +1560,7 @@ const STYLES = `
   }
   .pforget:hover { background: rgba(127,127,127,.12); color: var(--error-color, #db4437); }
   .sub-after { margin: 10px 0 0; }
+  .grid + .footer-actions { margin-top: 16px; }
   .suggestion.menu { border-style: solid; border-color: var(--sh-divider); background: var(--sh-card); padding-left: 10px; gap: 2px; }
   .sugg-q { font-size: 13px; font-weight: 500; white-space: nowrap; }
   .sugg-opt { background: none; border: none; cursor: pointer; color: var(--primary-color); font-size: 13px; padding: 5px 6px; white-space: nowrap; }

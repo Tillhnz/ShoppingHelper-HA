@@ -65,6 +65,7 @@ class ShoppingHelperCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # (entity_id, uid) -> time it was marked; kept until the list confirms the check,
         # so a refresh that still sees the old "open" state doesn't drop the marking
         self._have_pending: dict[tuple[str, str], float] = {}
+        self._unavailable: set[str] = set()
         # recipes on the Cookidoo shopping list (read through the Cookidoo integration)
         self._recipes: list[Recipe] = []
         self._recipes_entity: str | None = None
@@ -165,12 +166,17 @@ class ShoppingHelperCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 )
 
         self._sources = sources
+        # Lists that can't be read right now (restart, backup, cloud outage) keep everything
+        # we know about them – their items did not leave the list, we just can't see them.
+        self._unavailable = {m["entity_id"] for m in lists_meta if not m["available"]}
         await self._async_update_recipes()
         if self._prune_hidden() | self._prune_map(self.have, self._have_pending):
             self._schedule_save()
         today = dt_util.now().date().isoformat()
         not_bought = {f"{e}|{u}" for e, uids in self.have.items() for u in uids}
-        if self.history.update(sources, today, self.overrides, not_bought):
+        if self.history.update(
+            sources, today, self.overrides, not_bought, unavailable=self._unavailable
+        ):
             self._schedule_save()
         return self._build(lists_meta)
 
@@ -297,6 +303,8 @@ class ShoppingHelperCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         changed = False
         now = time.monotonic()
         for entity_id in list(mapping):
+            if entity_id in self._unavailable:
+                continue  # can't see the list right now – keep the markings
             uids = mapping[entity_id]
             for uid, status in list(uids.items()):
                 ident = (entity_id, uid)
@@ -426,6 +434,12 @@ class ShoppingHelperCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_snooze(self, key: str, days: int = 7) -> None:
         """Hide a suggestion for a while."""
         self.history.snooze(key, dt_util.now().date().isoformat(), days)
+        self._schedule_save()
+        self.async_set_updated_data(self._build())
+
+    async def async_reset_statistics(self) -> None:
+        """Delete all statistics and suggestions and start counting anew."""
+        self.history.reset()
         self._schedule_save()
         self.async_set_updated_data(self._build())
 

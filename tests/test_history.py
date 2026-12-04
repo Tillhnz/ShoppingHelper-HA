@@ -167,3 +167,41 @@ def test_forget_removes_a_product_from_old_history():
     assert not t.forget("senf")
     # survives a restart
     assert "senf" not in HistoryTracker(t.as_dict()).purchases
+
+
+def test_unreachable_list_does_not_recount_checked_items():
+    """Nightly the list is briefly unavailable; afterwards nothing may count again."""
+    t = _tracker()
+    t.update([src("w", "Wasser")], "2026-11-28")
+    t.update([src("w", "Wasser", "completed")], "2026-11-28", not_bought={"todo.list|w"})
+    t.update([src("b", "Brot"), src("w", "Wasser", "completed")], "2026-11-28", not_bought={"todo.list|w"})
+    t.update([src("b", "Brot", "completed"), src("w", "Wasser", "completed")], "2026-11-28",
+             not_bought={"todo.list|w"})
+    assert t.purchases["brot"]["count"] == 1
+    for day in ["2026-11-29", "2026-11-30", "2026-12-01"]:
+        t.update([], day, unavailable={"todo.list"})  # 02:21 list unavailable
+        t.update([src("b", "Brot", "completed"), src("w", "Wasser", "completed")], day,
+                 not_bought={"todo.list|w"})  # back again
+    assert "wasser" not in t.purchases and "wasser" not in t.frequency
+    assert t.purchases["brot"]["count"] == 1
+    assert sum(v["done"] for v in t.daily.values()) == 1
+
+
+def test_items_first_seen_checked_are_not_purchases():
+    """Even if a list was gone for longer (state lost), a checked item that reappears
+    was not seen being bought."""
+    t = _tracker()
+    t.update([src("p", "Pfeffer", "completed")], "2026-12-01")
+    assert "pfeffer" not in t.purchases and t.daily["2026-12-01"] == {"added": 0, "done": 0}
+
+
+def test_reset_starts_fresh_without_recounting_current_items():
+    t = _tracker()
+    _buy(t, "a", "Milch", "2026-11-01")
+    t.update([src("b", "Brot")], "2026-11-02")
+    t.reset()
+    assert t.purchases == {} and t.frequency == {} and t.daily == {}
+    t.update([src("b", "Brot")], "2026-11-03")  # still on the list: not added again
+    assert t.frequency == {}
+    t.update([src("b", "Brot", "completed")], "2026-11-03")  # bought after the reset
+    assert t.purchases["brot"]["count"] == 1

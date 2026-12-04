@@ -217,6 +217,24 @@ def test_forget():
     asyncio.run(forget_flow())
 
 
+async def unavailable_flow():
+    """Marking "at home" survives the list being unreachable for a while."""
+    hass, c = setup([it("w", "Wasser", "needs_action")], [], [])
+    await c.async_refresh()
+    await c.async_set_have("wasser", True)
+    hass.st["todo.ck_list"].state = "unavailable"
+    await c.async_refresh()
+    hass.sync_states()  # back online
+    await c.async_refresh()
+    assert c.have and "wasser" not in c.history.purchases
+    item = next(i for cat in c.data["categories"] for i in cat["items"] if i["key"] == "wasser")
+    assert item["have"]
+
+
+def test_unavailable_keeps_have():
+    asyncio.run(unavailable_flow())
+
+
 def test_have():
     asyncio.run(have_flow())
 

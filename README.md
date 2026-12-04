@@ -29,7 +29,8 @@ Eigene:   2 l Milch     ┘──►  Milch · 2,3 l                            
   „hinzugefügt“, nicht unter „oft auf der Liste“ und nicht in den Vorschlägen. Versehentlich als
   gekauft abgehakt? Das Haus gibt es auch unter „Im Wagen“ – der Artikel wird dann überall
   herausgenommen. Ältere Einträge lassen sich über das × in der Statistik („Am häufigsten gekauft“)
-  oder am Vorschlag („Aus Statistik entfernen“) entfernen.
+  oder am Vorschlag („Aus Statistik entfernen“) entfernen; „Statistik zurücksetzen“ (unten in der
+  Statistik) beginnt komplett neu.
   Hinweis: Was du direkt in der Cookidoo-App abhakst, kann Shopping Helper nicht von einem Kauf
   unterscheiden.
 - **Zwei Ansichten** – oben rechts in der Liste zwischen **Liste** und **Kacheln** umschalten

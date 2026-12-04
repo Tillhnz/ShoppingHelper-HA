@@ -116,6 +116,9 @@
         data.categories.forEach((c) => (c.items = c.items.filter((i) => i.key !== msg.key)));
         item.category = msg.category || "other"; item.category_overridden = !!msg.category;
         categoryFor(item.category).items.push(item);
+      } else if (type === "reset_statistics") {
+        data.suggestions = [];
+        data.statistics = { kpis: { total_purchases: 0 }, weekly: [], weekday: [], categories: {}, sources: {}, top: [] };
       } else if (type === "forget") {
         data.suggestions = (data.suggestions || []).filter((x) => x.key !== msg.key);
         if (data.statistics) data.statistics.top = (data.statistics.top || []).filter((x) => x.key !== msg.key);
